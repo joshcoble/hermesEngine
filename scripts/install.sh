@@ -45,11 +45,29 @@ pre = s.setdefault("hooks", {}).setdefault("PreToolUse", [])
 # replace any earlier copy of our hook, keep everyone else's
 pre[:] = [e for e in pre if not any("hooks/guard.py" in h.get("command", "") for h in e.get("hooks", []))]
 pre.append(entry)
+# Activity logger for the dashboard: one entry per event, after any existing hooks.
+# Tool events run async (never slow a tool call); lifecycle events run sync with a short
+# timeout so `claude -p` doesn't drop them at teardown. The `|| true` keeps every exit at 0.
+log_cmd = f"python3 {repo}/hooks/log_event.py 2>/dev/null || true"
+events = {"SessionStart": False, "UserPromptSubmit": False, "PreToolUse": True, "PostToolUse": True,
+          "PostToolUseFailure": True, "SubagentStart": False, "SubagentStop": False, "Stop": False,
+          "StopFailure": False, "SessionEnd": False}
+hooks = s["hooks"]
+for ev, is_async in events.items():
+    lst = hooks.setdefault(ev, [])
+    lst[:] = [e for e in lst if not any("hooks/log_event.py" in h.get("command", "") for h in e.get("hooks", []))]
+    h = {"type": "command", "command": log_cmd, "timeout": 5}
+    if is_async:
+        h["async"] = True
+    entry = {"hooks": [h]}
+    if ev in ("PreToolUse", "PostToolUse", "PostToolUseFailure"):
+        entry["matcher"] = "*"
+    lst.append(entry)
 # never attribute commits/PRs to Claude (keep any values already there)
 s.setdefault("attribution", {"commit": "", "pr": "", "sessionUrl": False})
 with open(path + ".tmp", "w") as f:
     json.dump(s, f, indent=2); f.write("\n")
 import os; os.replace(path + ".tmp", path)
-print("  PreToolUse guard hook installed; keys kept:", ", ".join(k for k in s if k != "hooks"))
+print("  guard + activity-logger hooks installed; keys kept:", ", ".join(k for k in s if k != "hooks"))
 PY
 echo "done. Backup: $SETTINGS.bak-$STAMP"

@@ -12,8 +12,9 @@ skills/       skills (slash commands) -> symlinked into ~/.claude/skills/
 hooks/        PreToolUse hook scripts (Python, stdlib only)
 scripts/      install.sh, build.sh (build/test wrapper)
 templates/    projects.example.conf
-tests/        test_hooks.py
-data/         projects.conf               (gitignored: local paths)
+tests/        test_hooks.py, test_dashboard.py
+dashboard/    live activity page (server.py + index.html)
+data/         projects.conf, events.jsonl (gitignored: local paths, activity log)
 reviews/      review reports and build logs (gitignored)
 ```
 
@@ -66,6 +67,31 @@ cd ~/path/to/project && claude -p "/review-project tripline" --add-dir ~/hermesE
 Run it on demand only. A full review uses a fair amount of plan usage (one Opus orchestrator plus three Sonnet agents and one Haiku agent).
 
 **Add a project:** append a line to `data/projects.conf` (copy the format from `templates/projects.example.conf`). Put `DERIVED_DATA` in the build command so build output stays outside the repo.
+
+## Live dashboard
+
+```bash
+~/hermesEngine/scripts/dashboard.sh        # serves http://127.0.0.1:7777 and opens it
+```
+
+The dashboard is a dark HUD page that updates live (Server-Sent Events) while Claude Code works. It shows:
+
+- **Current run:** project, command, elapsed time, total tool calls, and a ring with one segment per agent coloured by status. It follows the newest active run. Click a run on the right to pin it, or link to one with `/#run=<session id>`.
+- **Agents:** for the main session and each subagent: status (running / done / failed / idle), model, elapsed time, tool-call count and current action (e.g. `Bash build.sh`, `Grep ~/code/app`).
+- **Timeline:** every tool call and lifecycle event of the run, oldest first. Failed calls are shown in red.
+- **Runs and review reports:** past sessions with links to the reports they wrote, plus every report in `reviews/`, readable in the page.
+
+How it works:
+
+- `hooks/log_event.py` is installed by `install.sh` on SessionStart, UserPromptSubmit, Pre/PostToolUse(+Failure), SubagentStart/Stop, Stop, StopFailure and SessionEnd. It appends one JSON line per event to `data/events.jsonl` (gitignored).
+- **What it logs:** time, session id, agent, event, tool and a short summary: a file path, a command's program names (`git status · xcodebuild`), a subagent type, or a slash command name.
+- **What it never logs:** file contents, prompts, command arguments, tool output or secrets.
+- **Speed and safety:** tool events run `async`, so they never slow a call, and every exit is 0. Logging can't block or break a session.
+- **Rotation:** the log rolls over to `events.1.jsonl` at 4 MB, keeping one old copy.
+
+The server (`dashboard/server.py`, stdlib only) binds to 127.0.0.1 only and answers GET only. It rejects other Host headers (DNS rebinding), and serves nothing outside `dashboard/index.html` and `reviews/*.md`. Stop it with Ctrl-C. Use a different port with `JARVIS_DASH_PORT=8899 scripts/dashboard.sh`.
+
+A subagent is marked **failed** when its Agent call fails, it ends with no result, or the session ends while it's still running. Claude Code doesn't report subagent success or failure directly.
 
 ## Safety hooks (all sessions, all subagents)
 

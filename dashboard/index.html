@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JARVIS · Agent activity</title>
+<style>
+  :root {
+    --bg: #040a0f; --panel: #07131b; --panel-2: #0a1a24; --line: #12404d; --line-soft: #0d2a34;
+    --text: #e3f6fb; --muted: #8fb3bf; --dim: #5f8794;
+    --cyan: #22d3ee; --teal: #2dd4bf; --amber: #fbbf24; --red: #f87171; --green: #4ade80; --grey: #64808a;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 var(--sans); }
+  body {
+    background:
+      radial-gradient(1200px 600px at 20% -10%, rgba(34,211,238,.08), transparent 60%),
+      radial-gradient(900px 500px at 110% 10%, rgba(45,212,191,.06), transparent 60%),
+      var(--bg);
+    min-height: 100vh;
+  }
+  a { color: var(--cyan); }
+  button { font: inherit; color: inherit; }
+  .mono { font-family: var(--mono); }
+  .muted { color: var(--muted); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+  header {
+    display: flex; align-items: center; gap: 18px; padding: 14px 24px;
+    border-bottom: 1px solid var(--line); background: rgba(4,10,15,.85); position: sticky; top: 0; z-index: 5;
+    backdrop-filter: blur(6px);
+  }
+  .brand { font: 600 15px/1 var(--mono); letter-spacing: .32em; color: var(--cyan); }
+  .brand small { display: block; margin-top: 5px; font-size: 11px; letter-spacing: .18em; color: var(--muted); }
+  .spacer { flex: 1; }
+  .conn { font: 13px var(--mono); color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--grey); }
+  .conn.live .dot { background: var(--green); box-shadow: 0 0 10px var(--green); }
+  .conn.down .dot { background: var(--red); }
+  .clock { font: 14px var(--mono); color: var(--text); }
+  .readonly { font: 11px var(--mono); letter-spacing: .12em; color: var(--dim); border: 1px solid var(--line-soft); padding: 3px 8px; border-radius: 4px; }
+
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 18px; padding: 18px 24px 30px; }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+
+  .panel {
+    position: relative; background: linear-gradient(180deg, var(--panel-2), var(--panel));
+    border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px;
+  }
+  .panel::before, .panel::after { /* HUD corner brackets */
+    content: ""; position: absolute; width: 14px; height: 14px; border: 2px solid var(--cyan); opacity: .7;
+  }
+  .panel::before { top: -1px; left: -1px; border-right: 0; border-bottom: 0; border-top-left-radius: 10px; }
+  .panel::after { bottom: -1px; right: -1px; border-left: 0; border-top: 0; border-bottom-right-radius: 10px; }
+  .panel h2 {
+    margin: 0 0 12px; font: 600 12px/1 var(--mono); letter-spacing: .22em; color: var(--cyan); text-transform: uppercase;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .panel h2 .count { color: var(--muted); letter-spacing: .05em; }
+  .stack { display: grid; gap: 18px; align-content: start; }
+
+  /* current run */
+  .run { display: grid; grid-template-columns: 150px 1fr; gap: 22px; align-items: center; }
+  .reactor { width: 150px; height: 150px; }
+  .reactor text { font-family: var(--mono); fill: var(--text); }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px 18px; }
+  .fact .k { font: 11px var(--mono); letter-spacing: .14em; color: var(--muted); text-transform: uppercase; }
+  .fact .v { font-size: 18px; font-weight: 600; margin-top: 2px; word-break: break-word; }
+  .fact .v.small { font-size: 15px; font-weight: 500; }
+  .runbar { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px; font: 600 12px/1 var(--mono); letter-spacing: .08em;
+    padding: 5px 9px; border-radius: 999px; border: 1px solid currentColor; text-transform: uppercase; white-space: nowrap;
+  }
+  .s-running { color: var(--cyan); } .s-done { color: var(--green); } .s-failed { color: var(--red); }
+  .s-idle, .s-ended { color: var(--grey); }
+  .btn {
+    background: transparent; border: 1px solid var(--line); color: var(--text); border-radius: 6px;
+    padding: 5px 10px; cursor: pointer; font-size: 13px;
+  }
+  .btn:hover, .btn:focus-visible { border-color: var(--cyan); outline: none; }
+  .btn[aria-pressed="true"] { border-color: var(--cyan); color: var(--cyan); }
+
+  /* agent cards */
+  .agents { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+  .agent {
+    display: grid; grid-template-columns: 64px 1fr; gap: 12px; align-items: center;
+    background: rgba(4,10,15,.55); border: 1px solid var(--line-soft); border-left: 3px solid var(--ac, var(--cyan));
+    border-radius: 8px; padding: 12px;
+  }
+  .agent.failed { border-color: rgba(248,113,113,.5); border-left-color: var(--red); }
+  .ring { width: 64px; height: 64px; }
+  .ring .track { stroke: var(--line-soft); }
+  .ring .arc { transition: stroke-dashoffset .4s; }
+  .ring.running .arc { animation: spin 1.6s linear infinite; transform-origin: 32px 32px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .ring.running .arc { animation: none; } }
+  .ring text { font: 600 16px var(--mono); fill: var(--text); }
+  .ring .sub { font: 9px var(--mono); fill: var(--muted); letter-spacing: .1em; }
+  .agent .name { font-weight: 650; font-size: 15px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .agent .model { font: 11px var(--mono); color: var(--muted); }
+  .agent .row { display: flex; gap: 10px; align-items: center; margin-top: 5px; flex-wrap: wrap; }
+  .agent .action {
+    margin-top: 6px; font: 13px var(--mono); color: var(--text); background: rgba(34,211,238,.06);
+    border: 1px solid var(--line-soft); border-radius: 5px; padding: 4px 7px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .agent .action.none { color: var(--dim); background: none; }
+  .elapsed { font: 13px var(--mono); color: var(--muted); }
+
+  /* timeline */
+  .timeline { max-height: 420px; overflow: auto; font: 13px/1.5 var(--mono); border-top: 1px solid var(--line-soft); }
+  .tl { display: grid; grid-template-columns: 74px 150px 1fr; gap: 10px; padding: 4px 2px; border-bottom: 1px solid rgba(18,64,77,.35); }
+  .tl .t { color: var(--dim); }
+  .tl .who { color: var(--ac, var(--cyan)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tl .what { color: var(--text); word-break: break-word; }
+  .tl.fail .what { color: var(--red); }
+  .tl.life .what { color: var(--muted); }
+
+  /* side lists */
+  .list { display: grid; gap: 8px; max-height: 520px; overflow: auto; }
+  .item {
+    display: block; width: 100%; text-align: left; background: rgba(4,10,15,.5); border: 1px solid var(--line-soft);
+    border-radius: 7px; padding: 9px 11px; cursor: pointer;
+  }
+  .item:hover, .item:focus-visible { border-color: var(--cyan); outline: none; }
+  .item.selected { border-color: var(--cyan); box-shadow: inset 3px 0 0 var(--cyan); }
+  .item .top { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .item .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .meta { font: 12px var(--mono); color: var(--muted); margin-top: 3px; }
+  .item .links { margin-top: 5px; display: flex; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+  .empty { color: var(--dim); font-style: italic; padding: 8px 2px; }
+
+  /* report viewer */
+  dialog {
+    width: min(900px, 94vw); max-height: 88vh; padding: 0; color: var(--text); background: var(--panel);
+    border: 1px solid var(--cyan); border-radius: 10px;
+  }
+  dialog::backdrop { background: rgba(0,0,0,.65); }
+  .dlg-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); }
+  .dlg-head h3 { margin: 0; font: 600 14px var(--mono); color: var(--cyan); flex: 1; }
+  .report { padding: 6px 22px 22px; overflow: auto; max-height: calc(88vh - 52px); }
+  .report h1 { font-size: 20px; margin: 16px 0 6px; }
+  .report h2 { font-size: 15px; margin: 18px 0 6px; color: var(--cyan); font-family: var(--mono); letter-spacing: .06em; }
+  .report p { margin: 6px 0; color: var(--muted); }
+  .report ul { margin: 4px 0; padding-left: 20px; }
+  .report li { margin: 5px 0; }
+  .report code { font: 13px var(--mono); background: rgba(34,211,238,.08); padding: 1px 4px; border-radius: 3px; }
+  .tag { font: 700 11px var(--mono); padding: 1px 6px; border-radius: 4px; margin-right: 4px; }
+  .tag.P1 { background: rgba(248,113,113,.18); color: var(--red); }
+  .tag.P2 { background: rgba(251,191,36,.16); color: var(--amber); }
+  .tag.P3 { background: rgba(45,212,191,.14); color: var(--teal); }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">J.A.R.V.I.S.<small>CLAUDE CODE · AGENT ACTIVITY</small></div>
+  <span class="readonly">READ-ONLY · 127.0.0.1</span>
+  <div class="spacer"></div>
+  <div id="conn" class="conn" role="status" aria-live="polite"><span class="dot"></span><span id="connText">connecting…</span></div>
+  <div id="clock" class="clock" aria-label="Local time"></div>
+</header>
+
+<main>
+  <div class="stack">
+    <section class="panel" aria-labelledby="runTitle">
+      <div class="runbar">
+        <h2 id="runTitle" style="margin:0">Current run</h2>
+        <span id="runStatus" class="pill s-idle">no data</span>
+        <div class="spacer"></div>
+        <button id="follow" class="btn" aria-pressed="true" title="Always show the newest active run">Follow live</button>
+      </div>
+      <div class="run">
+        <svg id="reactor" class="reactor" viewBox="0 0 150 150" role="img" aria-label="Agents by status"></svg>
+        <div class="facts">
+          <div class="fact"><div class="k">Project</div><div id="fProject" class="v">–</div></div>
+          <div class="fact"><div class="k">Command</div><div id="fCommand" class="v small mono">–</div></div>
+          <div class="fact"><div class="k">Elapsed</div><div id="fElapsed" class="v mono">–</div></div>
+          <div class="fact"><div class="k">Tool calls</div><div id="fTools" class="v mono">–</div></div>
+          <div class="fact"><div class="k">Agents</div><div id="fAgents" class="v small">–</div></div>
+          <div class="fact"><div class="k">Report</div><div id="fReport" class="v small">–</div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="agentsTitle">
+      <h2 id="agentsTitle">Agents <span id="agentCount" class="count"></span></h2>
+      <div id="agents" class="agents"></div>
+    </section>
+
+    <section class="panel" aria-labelledby="tlTitle">
+      <h2 id="tlTitle">Timeline <span id="tlCount" class="count"></span></h2>
+      <div id="timeline" class="timeline" tabindex="0" aria-label="Events of the selected run, oldest first"></div>
+    </section>
+  </div>
+
+  <div class="stack">
+    <section class="panel" aria-labelledby="runsTitle">
+      <h2 id="runsTitle">Runs <span id="runsCount" class="count"></span></h2>
+      <div id="runs" class="list"></div>
+    </section>
+    <section class="panel" aria-labelledby="repTitle">
+      <h2 id="repTitle">Review reports <span id="repCount" class="count"></span></h2>
+      <div id="reports" class="list"></div>
+    </section>
+  </div>
+</main>
+
+<dialog id="viewer" aria-labelledby="viewerTitle">
+  <div class="dlg-head"><h3 id="viewerTitle"></h3><a id="viewerRaw" class="btn" target="_blank" rel="noopener">raw</a><button class="btn" id="viewerClose">Close</button></div>
+  <div id="viewerBody" class="report"></div>
+</dialog>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const AGENT_COLORS = {
+  "main": "#22d3ee", "dod-reviewer": "#4ade80", "build-checker": "#fbbf24",
+  "ui-reviewer": "#60a5fa", "security-reviewer": "#fb7185",
+};
+const STATUS_COLOR = { running: "#22d3ee", done: "#4ade80", failed: "#f87171", idle: "#64808a", ended: "#64808a" };
+let state = null, selected = null, follow = true, offset = 0, lastTimelineKey = "";
+
+function colorFor(name) {
+  if (AGENT_COLORS[name]) return AGENT_COLORS[name];
+  let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return `hsl(${h} 70% 65%)`;
+}
+function el(tag, props = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") n.className = v; else if (k === "text") n.textContent = v;
+    else if (k === "style") n.style.cssText = v; else n.setAttribute(k, v);
+  }
+  for (const k of kids) if (k != null) n.append(k);
+  return n;
+}
+function svg(tag, attrs = {}, text) {
+  const n = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (text != null) n.textContent = text;
+  return n;
+}
+const now = () => Date.now() / 1000 - offset;
+function dur(sec) {
+  sec = Math.max(0, Math.round(sec));
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+  return h ? `${h}h ${String(m).padStart(2, "0")}m` : m ? `${m}m ${String(s).padStart(2, "0")}s` : `${s}s`;
+}
+const hhmmss = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour12: false });
+function when(ts) {
+  const d = new Date(ts * 1000), today = new Date().toDateString() === d.toDateString();
+  return today ? hhmmss(ts) : d.toLocaleDateString([], { day: "numeric", month: "short" }) + " " + hhmmss(ts).slice(0, 5);
+}
+const elapsedOf = (x) => (x.end || (x.status === "running" ? now() : x.last)) - x.start;
+function pill(status) { return el("span", { class: `pill s-${status}`, text: status }); }
+
+function currentSession() {
+  if (!state || !state.sessions.length) return null;
+  if (!follow && selected) { const s = state.sessions.find((x) => x.id === selected); if (s) return s; }
+  // newest run that has subagents and is running, else newest running, else newest
+  const running = state.sessions.filter((s) => s.status === "running");
+  const withSubs = running.filter((s) => s.agents.length > 1).sort((a, b) => b.start - a.start);
+  return withSubs[0] || running.sort((a, b) => b.start - a.start)[0] || state.sessions[0];
+}
+
+function drawReactor(s) {
+  const r = $("reactor"); r.replaceChildren();
+  const cx = 75, cy = 75;
+  r.append(svg("circle", { cx, cy, r: 66, fill: "none", stroke: "#12404d", "stroke-width": 1 }));
+  r.append(svg("circle", { cx, cy, r: 46, fill: "none", stroke: "#0d2a34", "stroke-width": 1, "stroke-dasharray": "2 4" }));
+  const agents = s ? s.agents : [];
+  const n = agents.length, R = 56, C = 2 * Math.PI * R, gap = n > 1 ? 6 : 0;
+  agents.forEach((a, i) => {
+    const seg = C / n - gap;
+    r.append(svg("circle", {
+      cx, cy, r: R, fill: "none", stroke: STATUS_COLOR[a.status] || "#64808a", "stroke-width": 9,
+      "stroke-dasharray": `${Math.max(seg, 2)} ${C}`, "stroke-dashoffset": -(i * C / n),
+      transform: `rotate(-90 ${cx} ${cy})`, opacity: a.status === "running" ? 1 : .75,
+    }, null));
+  });
+  const running = agents.filter((a) => a.status === "running").length;
+  r.append(svg("text", { x: cx, y: cy + 2, "text-anchor": "middle", "font-size": 30, "font-weight": 700 }, String(running)));
+  r.append(svg("text", { x: cx, y: cy + 22, "text-anchor": "middle", "font-size": 10, fill: "#8fb3bf", "letter-spacing": ".15em" }, "RUNNING"));
+  const counts = ["running", "done", "failed", "idle"].map((k) => `${agents.filter((a) => a.status === k).length} ${k}`).join(", ");
+  r.setAttribute("aria-label", `Agents by status: ${counts}`);
+}
+
+function ring(a) {
+  const g = svg("svg", { class: `ring ${a.status}`, viewBox: "0 0 64 64", "aria-hidden": "true" });
+  const C = 2 * Math.PI * 27, col = STATUS_COLOR[a.status] || "#64808a";
+  g.append(svg("circle", { class: "track", cx: 32, cy: 32, r: 27, fill: "none", "stroke-width": 5 }));
+  const frac = a.status === "running" ? .28 : 1;
+  g.append(svg("circle", { class: "arc", cx: 32, cy: 32, r: 27, fill: "none", stroke: col, "stroke-width": 5,
+    "stroke-linecap": "round", "stroke-dasharray": `${C * frac} ${C}`, transform: "rotate(-90 32 32)" }));
+  g.append(svg("text", { x: 32, y: 34, "text-anchor": "middle" }, String(a.tools)));
+  g.append(svg("text", { class: "sub", x: 32, y: 45, "text-anchor": "middle" }, "TOOLS"));
+  return g;
+}
+
+function renderAgents(s) {
+  const box = $("agents"); box.replaceChildren();
+  const agents = s ? [...s.agents].sort((a, b) => (a.name === "main" ? -1 : b.name === "main" ? 1 : a.start - b.start)) : [];
+  $("agentCount").textContent = agents.length ? `· ${agents.length}` : "";
+  if (!agents.length) { box.append(el("div", { class: "empty", text: "No agents yet. Start a Claude Code session or run /review-project." })); return; }
+  for (const a of agents) {
+    const action = a.current || (a.status === "running" ? a.action : "");
+    const label = a.name === "main" ? "main session" : a.name;
+    const card = el("article", { class: `agent ${a.status}`, style: `--ac:${colorFor(a.name)}`, "aria-label": `${label}: ${a.status}` },
+      ring(a),
+      el("div", {},
+        el("div", { class: "name" }, el("span", { text: label }), a.model ? el("span", { class: "model", text: a.model }) : null),
+        el("div", { class: "row" }, pill(a.status),
+          el("span", { class: "elapsed", "data-start": a.start, "data-end": a.end || "", "data-status": a.status, "data-last": a.last, text: dur(elapsedOf(a)) }),
+          a.failures ? el("span", { class: "elapsed", style: "color:var(--red)", text: `${a.failures} failed call${a.failures > 1 ? "s" : ""}` }) : null),
+        el("div", { class: "action" + (action ? "" : " none"), title: action || "", text: action ? `▸ ${action}` : (a.status === "running" ? "thinking…" : "—") })));
+    box.append(card);
+  }
+}
+
+function renderRun(s) {
+  drawReactor(s);
+  const st = $("runStatus");
+  if (!s) { st.className = "pill s-idle"; st.textContent = "no data"; return; }
+  st.className = `pill s-${s.status}`; st.textContent = s.status;
+  $("fProject").textContent = s.project || "–";
+  $("fCommand").textContent = s.command || "interactive";
+  $("fElapsed").dataset.start = s.start; $("fElapsed").dataset.end = s.end || ""; $("fElapsed").dataset.status = s.status; $("fElapsed").dataset.last = s.last;
+  $("fElapsed").textContent = dur(elapsedOf(s));
+  $("fTools").textContent = s.agents.reduce((n, a) => n + a.tools, 0);
+  const c = (k) => s.agents.filter((a) => a.status === k).length;
+  $("fAgents").textContent = `${s.agents.length} total · ${c("running")} running · ${c("done")} done · ${c("failed")} failed`;
+  const rep = $("fReport"); rep.replaceChildren();
+  if (s.reports.length) s.reports.forEach((n) => rep.append(reportLink(n), " "));
+  else rep.textContent = s.command.startsWith("/review-project") ? "pending…" : "–";
+}
+
+function renderTimeline(s) {
+  const box = $("timeline");
+  const rows = s ? s.timeline : [];
+  const key = (s ? s.id : "") + ":" + rows.length + ":" + (rows.length ? rows[rows.length - 1].ts : 0);
+  if (key === lastTimelineKey) return;
+  lastTimelineKey = key;
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
+  box.replaceChildren();
+  $("tlCount").textContent = rows.length ? `· ${rows.length} events` : "";
+  if (!rows.length) { box.append(el("div", { class: "empty", text: "No events yet." })); return; }
+  const life = new Set(["SessionStart", "SessionEnd", "Stop", "UserPromptSubmit", "SubagentStart", "SubagentStop"]);
+  for (const r of rows) {
+    box.append(el("div", { class: "tl" + (r.fail ? " fail" : "") + (life.has(r.event) ? " life" : ""), style: `--ac:${colorFor(r.agent)}` },
+      el("span", { class: "t", text: hhmmss(r.ts) }),
+      el("span", { class: "who", text: r.agent === "main" ? "main" : r.agent }),
+      el("span", { class: "what", text: r.text || r.event })));
+  }
+  if (atBottom || follow) box.scrollTop = box.scrollHeight;
+}
+
+function reportLink(name) {
+  const a = el("a", { href: `/reviews/${encodeURIComponent(name)}`, text: name });
+  a.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); openReport(name); });
+  return a;
+}
+
+function renderRuns(cur) {
+  const box = $("runs"); box.replaceChildren();
+  const list = state ? state.sessions : [];
+  $("runsCount").textContent = list.length ? `· ${list.length}` : "";
+  if (!list.length) { box.append(el("div", { class: "empty", text: "No runs logged yet." })); return; }
+  for (const s of list) {
+    const subs = s.agents.filter((a) => a.name !== "main").length;
+    const tools = s.agents.reduce((n, a) => n + a.tools, 0);
+    const item = el("button", { class: "item" + (cur && cur.id === s.id ? " selected" : ""), "aria-pressed": String(!!(cur && cur.id === s.id)) },
+      el("div", { class: "top" }, el("span", { class: "title", text: (s.command || "interactive") + (s.project ? ` · ${s.project}` : "") }), pill(s.status)),
+      el("div", { class: "meta", text: `${when(s.start)} · ${dur(elapsedOf(s))} · ${subs} subagent${subs === 1 ? "" : "s"} · ${tools} tools` }),
+      s.reports.length ? el("div", { class: "links" }, ...s.reports.map(reportLink)) : null);
+    item.addEventListener("click", () => { selected = s.id; setFollow(false); render(); });
+    box.append(item);
+  }
+}
+
+function renderReports() {
+  const box = $("reports"); box.replaceChildren();
+  const list = state ? state.reports : [];
+  $("repCount").textContent = list.length ? `· ${list.length}` : "";
+  if (!list.length) { box.append(el("div", { class: "empty", text: "No reports in reviews/ yet." })); return; }
+  for (const r of list) {
+    const item = el("button", { class: "item" },
+      el("div", { class: "top" }, el("span", { class: "title mono", text: r.name })),
+      el("div", { class: "meta", text: `${when(r.mtime)}${r.summary ? " · " + r.summary.replace(/\*\*/g, "") : ""}` }));
+    item.addEventListener("click", () => openReport(r.name));
+    box.append(item);
+  }
+}
+
+function render() {
+  if (!state) return;
+  const s = currentSession();
+  renderRun(s); renderAgents(s); renderTimeline(s); renderRuns(s); renderReports();
+}
+
+/* ---- report viewer: tiny, safe markdown (textContent only) ---- */
+function inline(text) {
+  const frag = document.createDocumentFragment();
+  for (const part of text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[P[123]\])/g)) {
+    if (!part) continue;
+    if (/^\*\*.+\*\*$/.test(part)) frag.append(el("strong", { text: part.slice(2, -2) }));
+    else if (/^`.+`$/.test(part)) frag.append(el("code", { text: part.slice(1, -1) }));
+    else if (/^\[P[123]\]$/.test(part)) frag.append(el("span", { class: `tag ${part.slice(1, 3)}`, text: part.slice(1, 3) }));
+    else frag.append(part);
+  }
+  return frag;
+}
+async function openReport(name) {
+  const body = $("viewerBody"); body.replaceChildren(el("p", { text: "Loading…" }));
+  $("viewerTitle").textContent = name; $("viewerRaw").href = `/reviews/${encodeURIComponent(name)}`;
+  if (!$("viewer").open) $("viewer").showModal();
+  try {
+    const res = await fetch(`/reviews/${encodeURIComponent(name)}`);
+    if (!res.ok) throw new Error(res.status);
+    const text = await res.text();
+    body.replaceChildren();
+    let ul = null, inCode = false, pre = null;
+    for (const line of text.split("\n")) {
+      if (line.startsWith("```")) { inCode = !inCode; if (inCode) { pre = el("pre", { class: "mono" }); body.append(pre); } ul = null; continue; }
+      if (inCode) { pre.append(line + "\n"); continue; }
+      const li = line.match(/^\s*[-*]\s+(.*)/);
+      if (li) { if (!ul) { ul = el("ul"); body.append(ul); } ul.append(el("li", {}, inline(li[1]))); continue; }
+      ul = null;
+      if (line.startsWith("## ")) body.append(el("h2", { text: line.slice(3) }));
+      else if (line.startsWith("# ")) body.append(el("h1", { text: line.slice(2) }));
+      else if (line.trim()) body.append(el("p", {}, inline(line)));
+    }
+  } catch (e) { body.replaceChildren(el("p", { text: `Couldn't load report (${e.message}).` })); }
+}
+$("viewerClose").addEventListener("click", () => $("viewer").close());
+
+/* ---- live updates ---- */
+function setFollow(v) { follow = v; $("follow").setAttribute("aria-pressed", String(v)); if (v) selected = null; }
+$("follow").addEventListener("click", () => { setFollow(true); lastTimelineKey = ""; render(); });
+
+function apply(data) { state = data; offset = Date.now() / 1000 - data.now; render(); }
+function conn(ok, text) { $("conn").className = "conn " + (ok ? "live" : "down"); $("connText").textContent = text; }
+function connect() {
+  const es = new EventSource("/api/stream");
+  es.onopen = () => conn(true, "live");
+  es.onmessage = (m) => { try { apply(JSON.parse(m.data)); conn(true, "live"); } catch (_) {} };
+  es.onerror = () => { conn(false, "reconnecting…"); };
+}
+setInterval(() => {   // tick clocks and elapsed times locally between pushes
+  $("clock").textContent = new Date().toLocaleTimeString([], { hour12: false });
+  document.querySelectorAll("[data-start]").forEach((n) => {
+    const x = { start: +n.dataset.start, end: +n.dataset.end || null, status: n.dataset.status, last: +n.dataset.last };
+    n.textContent = dur(elapsedOf(x));
+  });
+}, 1000);
+const pinned = location.hash.match(/^#run=([\w-]+)$/);   // link to one run: /#run=<session id>
+if (pinned) { setFollow(false); selected = pinned[1]; }
+fetch("/api/state").then((r) => r.json()).then(apply).catch(() => conn(false, "server not reachable"));
+connect();
+</script>
+</body>
+</html>
