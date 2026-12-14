@@ -1,0 +1,47 @@
+# ---- Secrets: never commit ----
+.env
+.env.*
+!.env.example
+*.env
+*.pem
+*.key
+*.p12
+*token*
+*secret*
+*credential*
+auth.json
+.netrc
+.ssh/
+.config/gh/
+
+# Hermes home / runtime state (in case anything gets copied in by mistake)
+.hermes/
+hermes-home/
+state.db*
+sessions/
+logs/
+pairing/
+cron/jobs.json
+
+# ---- Personal data: public repo, keep it local ----
+USER.md
+MEMORY.md
+memories/
+data/
+leads.csv
+*.csv
+notes/private/
+
+# Review outputs (may contain project details)
+reviews/
+
+# OS / editor junk
+.DS_Store
+*.swp
+.vscode/
+.idea/
+__pycache__/
+*.pyc
+
+# Templates are safe to commit
+!templates/*.example.csv
