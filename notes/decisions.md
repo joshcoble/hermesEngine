@@ -9,3 +9,4 @@
 - Heavy reviews go to Claude Code headless (`claude -p`, existing login, read-only flags) to keep Hermes free and the review high quality. `--bare` can't be used: it ignores the OAuth login.
 - xcodebuild is pointed at Xcode.app per run via `DEVELOPER_DIR` (the system default is Command Line Tools; changing it needs sudo).
 - The daily brief cron uses a pre-run `--script` so the free model gets the data handed to it instead of having to fetch it.
+- Review build step: the first test run's build subagent had its Bash call denied under dontAsk (subagent permission inheritance isn't something to rely on). review.sh now runs `xcodegen generate` + `xcodebuild build` itself and the build subagent only reads the log; Claude no longer gets any build commands at all.
