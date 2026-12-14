@@ -68,6 +68,15 @@ setup_profile() {
 
   hp "$name" config set skills.external_dirs "[\"$REPO/skills/$soul\"]" >/dev/null
   hp "$name" config set timezone Australia/Sydney >/dev/null
+  # Never borrow (and rotate) the Claude Code / Codex CLI logins: Hermes must not use the
+  # Claude subscription, and sharing single-use refresh tokens can log Claude Code out.
+  hp "$name" config set auth.adopt_external_logins false >/dev/null
+  # Free tier unless JARVIS_KEEP_MODEL=1 (set it after switching to Anthropic per the README)
+  if [[ "${JARVIS_KEEP_MODEL:-0}" != 1 ]]; then
+    hp "$name" config set model.provider nous >/dev/null
+    hp "$name" config set model.default nous/welcome >/dev/null
+    hp "$name" config unset model.base_url >/dev/null 2>&1 || true
+  fi
   hp "$name" config set approvals.mode smart >/dev/null
   hp "$name" config set approvals.cron_mode deny >/dev/null
   hp "$name" config set approvals.deny "$deny" >/dev/null
